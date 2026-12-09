@@ -6,74 +6,128 @@
 #include <netinet/in.h>
 #include <cerrno>
 
+bool send_all(int fd, const char *buf, size_t len)
+{
+    size_t sent = 0;
+
+    while (sent < len)
+    {
+        ssize_t n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
+
+        if (n < 0)
+        {
+            if (errno == EINTR)
+                continue;
+
+            return false;
+        }
+
+        if (n == 0)
+            return false;
+
+        sent += n;
+    }
+
+    return true;
+}
+
 int main()
 {
+    // 1. Create TCP socket
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd == -1)
+
+    if (server_fd < 0)
     {
         perror("socket");
         return 1;
     }
 
+    // 2. Configure server address
+    sockaddr_in server_addr{};
+
+    server_addr.sin_family = AF_INET;
+    server_addr.sin_port = htons(5000);
+    server_addr.sin_addr.s_addr = INADDR_ANY;
+
+    // 3. Allow port reuse
     int opt = 1;
-    int opt_result = setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-    if (opt_result == -1)
+
+    if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
     {
         perror("setsockopt");
         close(server_fd);
         return 1;
     }
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(5000);
-
-    int ip_result = inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-    if (ip_result != 1)
-    {
-        if (ip_result == 0)
-            std::cerr << "Invalid IP address\n";
-        else
-            perror("inet_pton");
-
-        close(server_fd);
-        return 1;
-    }
-
-    int bind_result = bind(server_fd, (sockaddr *)&addr, sizeof(addr));
-    if (bind_result == -1)
+    // 4. Bind socket to address and port
+    if (bind(server_fd, (sockaddr *)&server_addr, sizeof(server_addr)) < 0)
     {
         perror("bind");
         close(server_fd);
         return 1;
     }
 
-    std::cout << "Socket bound successfully!" << std::endl;
-
-    int listen_result = listen(server_fd, 16);
-    if (listen_result == -1)
+    // 5. Start listening
+    if (listen(server_fd, 5) < 0)
     {
         perror("listen");
         close(server_fd);
         return 1;
     }
 
-    std::cout << "Listening on port 5000..." << std::endl;
+    std::cout << "Echo server listening on port 5000...\n";
 
-    int client_fd = accept(server_fd, nullptr, nullptr);
-    if (client_fd == -1)
+    // 6. Accept client connections
+    while (true)
     {
-        perror("accept");
-        close(server_fd);
-        return 1;
+        int client_fd = accept(server_fd, nullptr, nullptr);
+
+        if (client_fd < 0)
+        {
+            if (errno == EINTR)
+                continue;
+
+            perror("accept");
+            continue;
+        }
+
+        std::cout << "Client connected.\n";
+
+        char buffer[1024];
+
+        // 7. Receive and echo client messages
+        while (true)
+        {
+            ssize_t n = recv(client_fd, buffer, sizeof(buffer), 0);
+
+            if (n < 0)
+            {
+                if (errno == EINTR)
+                    continue;
+
+                perror("recv");
+                break;
+            }
+
+            if (n == 0)
+            {
+                std::cout << "Client disconnected.\n";
+                break;
+            }
+
+            std::cout << "Received: "
+                      << std::string(buffer, n) << '\n';
+
+            if (!send_all(client_fd, buffer, n))
+            {
+                std::cerr << "Failed to send response.\n";
+                break;
+            }
+        }
+
+        close(client_fd);
     }
 
-    std::cout << "Client accepted!" << std::endl;
-
-    std::cout << "Server FD: " << server_fd << std::endl;
-    std::cout << "Client FD: " << client_fd << std::endl;
-
-    close(client_fd);
     close(server_fd);
 
     return 0;
