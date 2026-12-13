@@ -1,75 +1,93 @@
 # Distributed Batch Processor
 
-A C++ project exploring parallel and distributed batch processing.
+A C++17 batch processor. **Today:** multithreaded on one machine.
+**Goal:** a coordinator-worker system over TCP.
 
-**Current implementation:** Multithreaded batch processor running on a single machine.
+## Status
 
-**Goal:** Build a distributed coordinator-worker system using TCP sockets.
+- [x] Milestone 1: Sequential batch processor
+- [x] Milestone 2: Multithreaded execution (worker pool + job queue)
+- [ ] Milestone 3: Coordinator and workers over TCP
+- [ ] Milestone 4: Task states and scheduling
+- [ ] Milestone 5: Failure detection and retries
 
-**Status:** Work in Progress..
+## How it works
 
-## Technologies
-
-- C++17
-- Multithreading
-- Atomic Operations
-- TCP Sockets (planned)
-- Linux
-
-## Current Features
-
-- [x] Single-process batch processing
-- [x] Multithreaded job processing
-- [x] Parallel execution using multiple threads
-- [x] Performance benchmarking
-
-## Performance Benchmark
-
-8 jobs on a system with 12 logical CPUs:
-
-| Threads | Execution Time |
-|---|---:|
-| 1 | 1.30 s |
-| 8 | 0.37 s |
-
-**Speedup: 3.5x**
-
-The performance is affected by workload distribution and load imbalance.
-
-## Job Input Format
-
-Jobs are provided through `jobs.txt`.
-
-Each line contains:
 ```
-text
+jobs file -> parse/validate -> vector<job> (each job has a unique index)
+                  |
+        main thread: push() each job, then close()
+                  |
+   JobQueue (mutex + condition_variable + queue + closed flag)
+                  |
+   N worker threads: while (pop(j)) results[j.index] = count_primes(j.n)
+                  |
+        join() -> print results and total time
+```
+
+- **Workload:** count primes below N (CPU-bound, deterministic, easy to verify).
+- **JobQueue:** workers sleep when it is empty; after `close()` they finish
+  the remaining jobs and exit. `push()` after `close()` returns `false`.
+- **Results:** each job writes to its own index in a pre-sized vector, and
+  results are read only after all threads are joined.
+
+## Build and run
+
+```bash
+g++ -std=c++17 -O2 -pthread src/batch_processor.cpp -o batch_processor
+./batch_processor [thread_count] # default: hardware_concurrency()
+```
+
+The program reads `jobs.txt` from the current directory. Each line is:
+
+```
 id N
 ```
 
-Negative values are rejected.
+Invalid lines and negative values are rejected with a message on stderr.
+A sample file is in `data/`.
 
-## Build & Run
+## Benchmarks
 
-Compile:
+48 jobs of different sizes, `-O2`, no sanitizers. Each row is a single run.
 
-```bash
-g++ -std=c++17 -O2 -pthread parallel.cpp -o parallel
-```
+| Machine | CPU | RAM |
+|---|---|---|
+| Laptop/PC | Intel i5-10400F, 6 cores / 12 threads | 16 GB |
+| Server | Intel Xeon L5640 2.27 GHz (2010-era), 12 cores / 24 threads, CentOS 7, GCC 9 | 47 GB |
 
-Run:
+| Threads | PC time (s) | PC speedup | Server time (s) | Server speedup |
+|---:|---:|---:|---:|---:|
+| 1 | 83.2 | 1.00x | 127.1 | 1.00x |
+| 2 | 43.4 | 1.92x | 65.7 | 1.93x |
+| 4 | 22.7 | 3.67x | 34.9 | 3.65x |
+| 8 | 14.0 | 5.93x | 19.8 | 6.41x |
+| 12 | 12.0 | 6.96x | 15.0 | 8.46x |
+| 24 | n/a | n/a | 13.3 | 9.57x |
 
-```bash
-./parallel
-```
+Notes:
+- Speedup = time with 1 thread / time with N threads.
+- Gains flatten beyond the physical core count (6 on the PC, 12 on the
+  server), consistent with hyperthreading: two threads on one core do not
+  run at 2x.
+- The server's CPU is much older, so its absolute times are slower. The
+  PC's higher per-core speed is likely due to a newer architecture and
+  clock, not measured separately.
+- Server load average was about 1.2 during the runs.
+- Single runs, so small variations are expected.
+
+## Testing
+
+ThreadSanitizer (`-fsanitize=thread`) was run on the job queue and the worker
+pool with no reports. Test programs are in `experiments/`.
+
+## Limitations
+
+Single machine only. No network, no persistence, no failure handling yet.
 
 ## Roadmap
 
-- [ ] Coordinator-worker architecture
-- [ ] Distributed job execution over TCP
-- [ ] Job state management
-- [ ] Failure handling and retries
-- [ ] Distributed performance benchmarking
-
----
-
-*This project is under active development. Features and documentation will evolve as development progresses.*
+- [ ] Coordinator and worker processes over TCP
+- [ ] Task states, timeouts, retries
+- [ ] Failure demo (kill a worker, jobs still finish)
+- [ ] Distributed benchmarks

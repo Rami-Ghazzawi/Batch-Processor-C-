@@ -3,52 +3,11 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <cstring>
+#include "protocol.hpp"
 #include <netinet/in.h>
 #include <cerrno>
-bool send_all(int fd, const char *buf, size_t len)
-{
-    size_t sent = 0;
+#include <string>
 
-    while (sent < len)
-    {
-        ssize_t n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
-        if (n < 0)
-        {
-            if (errno == EINTR)
-                continue;
-
-            perror("send");
-            return false;
-        }
-
-        if (n == 0)
-            return false;
-
-        sent += n;
-    }
-
-    return true;
-}
-bool recv_all(int fd, char *buf, size_t len)
-{
-    size_t recived = 0;
-    while (recived < len)
-    {
-        ssize_t n = recv(fd, buf + recived, len - recived, 0);
-        std::cerr << "recv returned " << n << std::endl;
-        if (n == 0)
-            return false;
-        else if (n < 0)
-        {
-            if (errno == EINTR)
-                continue;
-            perror("recv");
-            return false;
-        }
-        recived += n;
-    }
-    return true;
-}
 int main()
 {
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -112,23 +71,27 @@ int main()
     }
 
     std::cout << "Client accepted!" << std::endl;
-
     std::cout << "Server FD: " << server_fd << std::endl;
     std::cout << "Client FD: " << client_fd << std::endl;
 
-    char buf[8];
-    if (recv_all(client_fd, buf, 8))
+    std::string msg;
+
+    if (recv_msg(client_fd, msg))
     {
-        std::cerr << "got exactly 8 bytes: ";
-        std::cerr.write(buf, 8);
-        std::cerr << "\n";
+        std::cout << "Got message (" << msg.size() << " bytes): " << msg << std::endl;
+
+        if (!send_msg(client_fd, msg))
+            std::cerr << "send_msg failed\n";
     }
     else
     {
-        std::cerr << "client closed early\n";
+        std::cerr << "recv_msg failed\n";
     }
 
     close(client_fd);
     std::cerr << "client closed\n";
+
     close(server_fd);
+
+    return 0;
 }
