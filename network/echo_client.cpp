@@ -15,7 +15,7 @@ int main()
         return 1;
     }
     sockaddr_in addr{};
-    addr.sin_port = htonl(5000);
+    addr.sin_port = ntohs(5000);
     addr.sin_family = AF_INET;
     if (inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr) != 1)
     {
