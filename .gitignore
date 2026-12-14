@@ -1,15 +1,11 @@
-# Compiled binaries
-app
-parallel
-race
-parallel_tsan
-
-# Object files
+# compiled programs (no extension) and objects
 *.o
-
-# Debug files
 *.out
-
-# Editor files
-.vscode/
-.idea/
+/client
+/server
+/echo_server
+/batch_processor
+/network/client
+/network/server
+/network/echo_server
+build/
