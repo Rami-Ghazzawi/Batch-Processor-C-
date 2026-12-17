@@ -170,7 +170,11 @@ int main()
         std::cout << "\nAll jobs completed successfully!\n";
         std::cout << "Self-check passed.\n";
     }
-
+    else
+    {
+        std::cerr << "\nSome jobs failed or produced incorrect results.\n";
+        std::cerr << "Self-check failed.\n";
+    }
     // 10. Cleanup
     close(worker_fd);
     close(server_fd);
