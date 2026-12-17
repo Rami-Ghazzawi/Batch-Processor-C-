@@ -1,11 +1,7 @@
 #pragma once
 
-#include <iostream>
 #include <sys/socket.h>
-#include <arpa/inet.h>
 #include <unistd.h>
-#include <cstring>
-#include <netinet/in.h>
 #include <cerrno>
 #include <string>
 #include <cstdint>
@@ -63,14 +59,19 @@ inline bool recv_all(int fd, char *buf, size_t len)
     return true;
 }
 
-constexpr uint32_t MAX_MESSAGE_SIZE = 1024 * 1024;
+inline constexpr uint32_t MAX_MESSAGE_SIZE = 1024 * 1024;
 
 inline bool send_msg(int fd, const std::string &payload)
 {
-    uint32_t size = payload.size();
+    if (payload.size() > MAX_MESSAGE_SIZE)
+        return false;
+
+    uint32_t size = static_cast<uint32_t>(payload.size());
+
     uint32_t len_net = htonl(size);
 
-    if (!send_all(fd, reinterpret_cast<const char *>(&len_net), sizeof(len_net)))
+    if (!send_all(fd, reinterpret_cast<const char *>(&len_net),
+                  sizeof(len_net)))
         return false;
 
     if (!send_all(fd, payload.data(), payload.size()))
