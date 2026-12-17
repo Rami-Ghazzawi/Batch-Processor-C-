@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 
-bool send_all(int fd, const char *buf, size_t len)
+inline bool send_all(int fd, const char *buf, size_t len)
 {
     size_t sent = 0;
 
@@ -37,7 +37,7 @@ bool send_all(int fd, const char *buf, size_t len)
     return true;
 }
 
-bool recv_all(int fd, char *buf, size_t len)
+inline bool recv_all(int fd, char *buf, size_t len)
 {
     size_t received = 0;
 
@@ -65,7 +65,7 @@ bool recv_all(int fd, char *buf, size_t len)
 
 constexpr uint32_t MAX_MESSAGE_SIZE = 1024 * 1024;
 
-bool send_msg(int fd, const std::string &payload)
+inline bool send_msg(int fd, const std::string &payload)
 {
     uint32_t size = payload.size();
     uint32_t len_net = htonl(size);
@@ -79,7 +79,7 @@ bool send_msg(int fd, const std::string &payload)
     return true;
 }
 
-bool recv_msg(int fd, std::string &out)
+inline bool recv_msg(int fd, std::string &out)
 {
     uint32_t len;
 
