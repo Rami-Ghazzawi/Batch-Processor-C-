@@ -3,33 +3,13 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <cstring>
+#include <array>
 #include <netinet/in.h>
 #include <cerrno>
+#include <string>
+#include <sstream>
 
-bool send_all(int fd, const char *buf, size_t len)
-{
-    size_t sent = 0;
-
-    while (sent < len)
-    {
-        ssize_t n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
-
-        if (n < 0)
-        {
-            if (errno == EINTR)
-                continue;
-
-            return false;
-        }
-
-        if (n == 0)
-            return false;
-
-        sent += n;
-    }
-
-    return true;
-}
+#include "protocol.hpp"
 
 int main()
 {
@@ -47,12 +27,19 @@ int main()
 
     server_addr.sin_family = AF_INET;
     server_addr.sin_port = htons(5000);
-    server_addr.sin_addr.s_addr = INADDR_ANY;
+
+    if (inet_pton(AF_INET, "127.0.0.1", &server_addr.sin_addr) != 1)
+    {
+        std::cerr << "Invalid IP address.\n";
+        close(server_fd);
+        return 1;
+    }
 
     // 3. Allow port reuse
     int opt = 1;
 
-    if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
+    if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR,
+                   &opt, sizeof(opt)) < 0)
     {
         perror("setsockopt");
         close(server_fd);
@@ -60,7 +47,8 @@ int main()
     }
 
     // 4. Bind socket to address and port
-    if (bind(server_fd, (sockaddr *)&server_addr, sizeof(server_addr)) < 0)
+    if (bind(server_fd, (sockaddr *)&server_addr,
+             sizeof(server_addr)) < 0)
     {
         perror("bind");
         close(server_fd);
@@ -75,60 +63,116 @@ int main()
         return 1;
     }
 
-    std::cout << "Echo server listening on port 5000...\n";
+    std::cout << "Coordinator listening on port 5000...\n";
 
-    // 6. Accept client connections
-    while (true)
+    // 6. Accept one worker
+    int worker_fd = accept(server_fd, nullptr, nullptr);
+
+    if (worker_fd < 0)
     {
-        int client_fd = accept(server_fd, nullptr, nullptr);
-
-        if (client_fd < 0)
-        {
-            if (errno == EINTR)
-                continue;
-
-            perror("accept");
-            continue;
-        }
-
-        std::cout << "Client connected.\n";
-
-        char buffer[1024];
-
-        // 7. Receive and echo client messages
-        while (true)
-        {
-            ssize_t n = recv(client_fd, buffer, sizeof(buffer), 0);
-
-            if (n < 0)
-            {
-                if (errno == EINTR)
-                    continue;
-
-                perror("recv");
-                break;
-            }
-
-            if (n == 0)
-            {
-                std::cout << "Client disconnected.\n";
-                break;
-            }
-
-            std::cout << "Received: "
-                      << std::string(buffer, n) << '\n';
-
-            if (!send_all(client_fd, buffer, n))
-            {
-                std::cerr << "Failed to send response.\n";
-                break;
-            }
-        }
-
-        close(client_fd);
+        perror("accept");
+        close(server_fd);
+        return 1;
     }
 
-    close(server_fd);
+    std::cout << "Worker connected!\n";
 
+    // 7. Define jobs
+    std::array<std::string, 3> jobs = {
+        "1 100",
+        "2 100000",
+        "3 200"};
+
+    std::array<long long, 3> expected_counts = {
+        26, 9592, 46};
+
+    bool all_passed = true;
+
+    // 8. Send jobs and receive results
+    for (size_t i = 0; i < jobs.size(); i++)
+    {
+        const std::string &job = jobs[i];
+
+        // Extract
+        int id{};
+        long long n{};
+        std::string extra;
+
+        std::istringstream job_stream(job);
+
+        if (!(job_stream >> id >> n) ||
+            (job_stream >> extra))
+        {
+            std::cerr << "Invalid job format.\n";
+            all_passed = false;
+            break;
+        }
+
+        // Send job
+        if (!send_msg(worker_fd, job))
+        {
+            std::cerr << "Failed to send job.\n";
+            all_passed = false;
+            break;
+        }
+
+        // Receive reply
+        std::string reply;
+
+        if (!recv_msg(worker_fd, reply))
+        {
+            std::cerr << "Failed to receive reply.\n";
+            all_passed = false;
+            break;
+        }
+
+        // Parse the response
+        int received_id{};
+        long long result{};
+
+        std::istringstream reply_stream(reply);
+
+        if (!(reply_stream >> received_id >> result) ||
+            (reply_stream >> extra) || result < 0)
+        {
+            std::cerr << "Invalid response format.\n";
+            all_passed = false;
+            break;
+        }
+
+        // Compare ID with the sent job ID
+        if (received_id != id)
+        {
+            std::cerr << "Mismatched job ID in response.\n";
+            all_passed = false;
+            break;
+        }
+
+        // Print result
+        std::cout << "Job " << received_id
+                  << " " << result
+                  << " primes found\n";
+
+        // Self-check
+        if (result != expected_counts[i])
+        {
+            std::cerr << "Incorrect result for job "
+                      << received_id << ".\n";
+
+            all_passed = false;
+            break;
+        }
+    }
+
+    // 9. Final verification
+    if (all_passed)
+    {
+        std::cout << "\nAll jobs completed successfully!\n";
+        std::cout << "Self-check passed.\n";
+    }
+
+    // 10. Cleanup
+    close(worker_fd);
+    close(server_fd);
     return 0;
 }

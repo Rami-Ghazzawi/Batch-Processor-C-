@@ -36,7 +36,7 @@ int main()
     }
     std::cerr << "Connected to a Coordinator!\n";
     std::string job;
-    long long MAX_N = 100000000;
+    constexpr long long MAX_N = 100000000;
     while (recv_msg(fd, job))
     {
         int id{};
